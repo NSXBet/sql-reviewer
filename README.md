@@ -1,492 +1,202 @@
-# SQL Reviewer CLI
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-hero-dark.svg">
+  <img src=".github/assets/banner-hero-light.svg" alt="sql-reviewer: check SQL migrations against your rules, before they run. Missing WHERE, locks, keys, types and names, for MySQL and PostgreSQL. A command line and a Go library, with output in text, JSON and YAML." width="100%">
+</picture>
 
-A command-line tool for reviewing SQL statements against configurable rules. This tool helps ensure SQL code quality and consistency across different database engines.
+<p align="center">
+  <a href="#quick-start"><b>Quick start</b></a>&nbsp;·&nbsp;
+  <a href="#the-rules"><b>The rules</b></a>&nbsp;·&nbsp;
+  <a href="#exit-codes"><b>Exit codes</b></a>&nbsp;·&nbsp;
+  <a href="#use-it-from-go">Use it from Go</a>&nbsp;·&nbsp;
+  <a href="#limits">Limits</a>&nbsp;·&nbsp;
+  <a href="#development">Development</a>&nbsp;·&nbsp;
+  <a href="#license">License</a>
+</p>
 
-## Features
+# sql-reviewer
 
-- **Complete MySQL Support**: 92 comprehensive rules covering naming conventions, schema constraints, and statement analysis
-- **Complete PostgreSQL Support**: 55 comprehensive rules for PostgreSQL best practices and standards
-- **Schema.yaml Integration**: Default rule configurations with automatic payload generation
-- **Flexible Configuration**: Support for both config/schema.yaml defaults and custom YAML/JSON config files
-- **Multiple Output Formats**: Clean text, structured JSON, and YAML output options
-- **ANTLR-based Parsing**: Robust SQL parsing with detailed error reporting and line/column information
-- **Consistent Error Handling**: Syntax errors are converted to actionable advice with position information across all database engines
-- **Zero-config Operation**: Works out-of-the-box with sensible defaults for MySQL and PostgreSQL
-- **Extensible Architecture**: Modular design supporting easy addition of new database engines and rules
+A command and a Go library that read SQL for MySQL or PostgreSQL and report what breaks your rules. It is for teams that review migrations before they run, by hand or in a pipeline.
 
-## Installation
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-quick-start-dark.svg">
+  <img src=".github/assets/section-quick-start-light.svg" alt="Quick start: sql-reviewer / install and check one file" width="100%">
+</picture>
 
-### As a CLI Tool
+## Quick start
 
-```bash
-# Clone the repository
-git clone https://github.com/NSXBet/sql-reviewer.git
-cd sql-reviewer
+Install it with Go 1.24.5 or newer:
 
-# Build the CLI
-go build -o sql-reviewer main.go
+```sh
+go install github.com/nsxbet/sql-reviewer@latest
 ```
 
-### As a Go Library
+Without Go, the [releases](https://github.com/NSXBet/sql-reviewer/releases) have archives for macOS, Linux (x86_64) and Windows (x86_64). The newest one is v0.4.3, and `go install` gives v0.4.4.
 
-```bash
-go get github.com/nsxbet/sql-reviewer
-```
-
-## Using as a Library
-
-SQL Reviewer can be used as a Go library in your applications. This is the recommended approach for integrating SQL validation into your codebase.
-
-### Quick Example
-
-```go
-package main
-
-import (
-    "context"
-    "fmt"
-    "log"
-
-    "github.com/nsxbet/sql-reviewer/pkg/reviewer"
-    "github.com/nsxbet/sql-reviewer/pkg/types"
-)
-
-func main() {
-    // Create a reviewer for MySQL or PostgreSQL
-    r := reviewer.New(types.Engine_MYSQL)
-    // r := reviewer.New(types.Engine_POSTGRES) // For PostgreSQL
-
-    // Review SQL statements
-    sql := "CREATE TABLE users (id INT PRIMARY KEY, name VARCHAR(100));"
-    result, err := r.Review(context.Background(), sql)
-    if err != nil {
-        log.Fatal(err)
-    }
-
-    // Check results
-    fmt.Printf("Found %d issues\n", result.Summary.Total)
-    if result.HasErrors() {
-        for _, advice := range result.FilterByStatus(types.Advice_ERROR) {
-            fmt.Printf("ERROR: %s\n", advice.Content)
-        }
-    }
-}
-```
-
-### Library Features
-
-- **High-level API**: Simple `reviewer.New()` and `Review()` methods
-- **Low-level API**: Direct access to `advisor.Check()` for advanced use cases
-- **Context support**: Full support for cancellation and timeouts
-- **Custom configuration**: Load rules from YAML/JSON or configure programmatically
-- **Schema-aware validation**: Validate against existing database schema
-- **Result filtering**: Easy filtering by severity, error code, etc.
-
-### Complete Documentation
-
-See **[pkg/README.md](pkg/README.md)** for complete library documentation including:
-- API reference and examples
-- Configuration guide
-- Schema-aware validation
-- Custom rule implementation
-- CI/CD integration patterns
-
-### Library Examples
-
-Complete working examples are available in [`examples/library-usage/`](examples/library-usage/):
-- **[basic/](examples/library-usage/basic/)** - Simple usage with defaults
-- **[with-config/](examples/library-usage/with-config/)** - Custom configuration
-- **[with-schema/](examples/library-usage/with-schema/)** - Schema-aware validation
-- **[filtering/](examples/library-usage/filtering/)** - Advanced result processing
-
-## Quick Start (CLI)
-
-```bash
-# Check a SQL file with default MySQL rules
-./sql-reviewer check -e mysql examples/test.sql
-
-# Enable debug output to see detailed rule processing
-./sql-reviewer check -e mysql examples/test.sql --debug
-
-# Output results in JSON format
-./sql-reviewer check -e mysql -o json examples/test.sql
-```
-
-## Usage
-
-### Basic Usage
-
-```bash
-# Check a SQL file against MySQL rules (uses config/schema.yaml defaults)
-./sql-reviewer check -e mysql migration.sql
-
-# Check with custom rules configuration
-./sql-reviewer check -e mysql -r custom-rules.yaml migration.sql
-
-# Check PostgreSQL with JSON output
-./sql-reviewer check -e postgres -o json schema.sql
-```
-
-### Configuration
-
-The tool supports two configuration approaches:
-
-#### 1. Default Configuration (config/schema.yaml)
-
-The tool includes a comprehensive `config/schema.yaml` file with default rule configurations. No additional setup required:
-
-```bash
-# Uses built-in config/schema.yaml automatically
-./sql-reviewer check -e mysql your-file.sql
-```
-
-#### 2. Custom Configuration File
-
-Create a custom rules configuration file in YAML format:
+Choose the rules in a file, `rules.yaml`:
 
 ```yaml
-id: "custom-mysql-rules"
 rules:
-  - type: "naming.table"
-    level: "ERROR"
-    engine: "MYSQL"
-    payload:
-      format: "^[a-z][a-z0-9_]*$"
-      maxLength: 63
-  
-  - type: "statement.select.no-select-all"
-    level: "WARNING"
-    engine: "MYSQL"
-    payload: {}
-  
-  - type: "table.require-pk"
-    level: "ERROR"
-    engine: "MYSQL"
-    payload: {}
+  - { type: index.create-concurrently, level: ERROR }
+  - { type: statement.where.require.update-delete, level: ERROR }
+  - { type: statement.select.no-select-all, level: WARNING }
 ```
 
-### Schema-Aware Analysis
+And check a migration, `migration.sql`:
 
-Provide database schema information in JSON format to enable advanced schema-aware checks:
+```sql
+CREATE INDEX idx_orders_status ON orders (status);
+DELETE FROM sessions;
+SELECT * FROM users WHERE id = 1;
+```
 
-```json
-{
-  "name": "mydb",
-  "schemas": [
-    {
-      "name": "public",
-      "tables": [
-        {
-          "name": "users",
-          "columns": [
-            {
-              "name": "id",
-              "type": "INTEGER",
-              "nullable": false
-            },
-            {
-              "name": "email", 
-              "type": "VARCHAR(255)",
-              "nullable": false
-            }
-          ]
-        }
-      ]
-    }
-  ]
+```sh
+sql-reviewer check -e postgres -r rules.yaml migration.sql
+```
+
+```text
+[ERROR] index.create-concurrently at line 1, column 0
+  Creating indexes will block writes on the table, unless use CONCURRENTLY
+
+[ERROR] statement.where.require.update-delete at line 2, column 0
+  "DELETE FROM sessions;" requires WHERE clause
+
+[WARNING] statement.select.no-select-all at line 3, column 0
+  "SELECT * FROM users WHERE id = 1;" uses SELECT all
+
+Summary: 2 error(s), 1 warning(s)
+```
+
+> [!IMPORTANT]
+> Always pass a rules file. Without one, the installed command has no rules: it prints `No issues found.` for any SQL and exits with 0.
+
+`-o json` and `-o yaml` print the same findings for another program. See [Output](docs/output.md).
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-the-rules-dark.svg">
+  <img src=".github/assets/section-the-rules-light.svg" alt="The rules: sql-reviewer / what it can catch, and how to choose" width="100%">
+</picture>
+
+## The rules
+
+| Group | MySQL | PostgreSQL | Examples of what it reports |
+| --- | --- | --- | --- |
+| `statement` | 31 | 25 | `UPDATE` without `WHERE`, `SELECT *`, a constraint without `NOT VALID` |
+| `column` | 20 | 11 | A column that accepts `NULL`, a forbidden type |
+| `table` | 14 | 5 | No primary key, a foreign key |
+| `index` | 7 | 5 | The same column twice, `CREATE INDEX` without `CONCURRENTLY` |
+| `naming` | 7 | 7 | A name that does not match your pattern |
+| `system` | 7 | 3 | A character set outside your list |
+| `schema`, `database`, `engine` | 3 | 1 | A change that breaks the old code, a table that is not InnoDB |
+| **Total** | **89** | **57** | |
+
+These are the rules that the code registers. [Review rules](docs/review-rules.md) has the complete list, and the commands that count them.
+
+Most rules read only the SQL text. The others need more, and **report nothing when they do not have it**:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/diagram-inputs-dark.svg">
+  <img src=".github/assets/diagram-inputs-light.svg" alt="What you give it decides what it can check. With the SQL file alone, 81 rules for MySQL and 47 for PostgreSQL work, in the command and in Go. A schema file, with --schema or from Go, adds 4 rules for MySQL and 2 for PostgreSQL, such as table.require-pk. A database connection, from Go only, adds 3 and 2, which ask the database with EXPLAIN. The type of change, from Go only, adds 1 and 1, statement.disallow-mix-in-dml. A rule without its input reports nothing. Five more PostgreSQL rules exist by name and check nothing yet." width="100%">
+</picture>
+
+Each rule in the file has a `level`: `ERROR`, `WARNING` or `DISABLED`. Some have a `payload`, such as a limit or a pattern for names. [Configuration](docs/configuration.md) has a file to start with for each database, every payload, and the format of the schema file.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-exit-codes-dark.svg">
+  <img src=".github/assets/section-exit-codes-light.svg" alt="Exit codes: sql-reviewer / stop a pipeline" width="100%">
+</picture>
+
+## Exit codes
+
+A finding does not fail the command until you ask for it:
+
+| What happened | No flag | `--fail-on-error` | `--fail-on-warning` |
+| --- | --- | --- | --- |
+| No findings | 0 | 0 | 0 |
+| Only warnings | 0 | 0 | 1 |
+| Only errors | 0 | 1 | **0** |
+| The SQL does not parse | 0 | 1 | 0 |
+| A rule could not run: wrong name, level or payload | 0 | 0 | 0 |
+| No rules, with any SQL | 0 | 0 | 0 |
+| A file is missing, or an option is wrong | 1 | 1 | 1 |
+
+`--fail-on-warning` alone lets errors pass, so use both flags to stop on everything. A rule that could not run only leaves `WRN` on stderr. This script works in any pipeline with a shell. It checks each file, and also fails when a rule was left out:
+
+```sh
+failed=0
+for file in migrations/*.sql; do
+  sql-reviewer check -e postgres -r rules.yaml --fail-on-error --fail-on-warning "$file" 2> stderr.txt || failed=1
+  cat stderr.txt
+  if grep -q WRN stderr.txt; then failed=1; fi
+done
+exit $failed
+```
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-use-it-from-go-dark.svg">
+  <img src=".github/assets/section-use-it-from-go-light.svg" alt="Use it from Go: sql-reviewer / the same rules as a library" width="100%">
+</picture>
+
+## Use it from Go
+
+Add the module with `go get github.com/nsxbet/sql-reviewer`, and import `pkg/reviewer` and `pkg/types`:
+
+```go
+r := reviewer.New(types.Engine_MYSQL)
+if err := r.WithConfig("rules.yaml"); err != nil {
+	return err
+}
+result, err := r.Review(ctx, "DELETE FROM orders;")
+if err != nil {
+	return err
+}
+for _, advice := range result.Advices {
+	fmt.Println(advice.Title, advice.Content)
 }
 ```
 
-Usage with schema file:
-```bash
-./sql-reviewer check -e mysql --schema db-schema.json migration.sql
-```
+In Go, a rule that could not run leaves no message at all. [Use it from Go](docs/library.md) has a complete program, rules in code, the schema, a database connection and rules of your own.
 
-### Command Line Options
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-limits-dark.svg">
+  <img src=".github/assets/section-limits-light.svg" alt="Limits: sql-reviewer / know these before you trust it" width="100%">
+</picture>
 
-#### Global Flags
-- `--config`: Configuration file path
-- `--verbose`: Enable verbose output  
-- `--debug`: Enable debug output (shows rule processing details)
+## Limits
 
-#### Check Command Flags
-- `-e, --engine`: Database engine (`mysql`, `postgres`)
-- `-o, --output`: Output format (`text`, `json`, `yaml`)
-- `-r, --rules`: Path to custom rules configuration file
-- `--schema`: Path to database schema file (JSON)
-- `--fail-on-error`: Exit with non-zero code if errors are found
-- `--fail-on-warning`: Exit with non-zero code if warnings are found
+- It reads MySQL and PostgreSQL only. The text of `--help` names other databases, and the command refuses them.
+- One run reads one file. The findings of a file do not know about the files before it.
+- MySQL counts lines from 0 and PostgreSQL counts from 1. Add 1 to a line of MySQL.
+- When the SQL does not parse, no rule runs. The same syntax error appears once for each rule.
+- Five MySQL rules have fixed values and ignore the ones in your file: `naming.column`, `column.required`, `column.comment`, `table.comment` and `index.key-number-limit`.
+- Five PostgreSQL rules check nothing yet, and four MySQL rules only ask you to look at the plan or at the types. The [list](docs/review-rules.md#every-rule-by-engine) marks them.
+- In PostgreSQL, `table.require-pk` with a schema file reports each new table, even one with a primary key. It works [from Go](docs/library.md#schema).
 
-## Examples
-
-### Check MySQL Migration with Default Rules
-```bash
-./sql-reviewer check -e mysql migration.sql
-```
-
-### Check with Custom Rules and Schema
-```bash
-./sql-reviewer check -e mysql -r custom-rules.yaml --schema db-schema.json migration.sql
-```
-
-### CI/CD Integration
-```bash
-# Fail the build if any errors are found
-./sql-reviewer check -e mysql --fail-on-error migration.sql
-
-# JSON output for parsing by other tools
-./sql-reviewer check -e mysql -o json migration.sql | jq '.advices[] | select(.status == "ERROR")'
-```
-
-## Supported Database Engines
-
-- **MySQL** (`mysql`) - ✅ Complete implementation (92 rules)
-- **PostgreSQL** (`postgres`, `postgresql`) - ✅ Complete implementation (55 rules)
-
-## Rule Categories
-
-The tool supports comprehensive SQL review rules organized into categories:
-
-### MySQL Rules (92 total)
-
-<details>
-<summary>Click to expand MySQL rules</summary>
-
-#### Naming Conventions (7 rules)
-- Table naming patterns
-- Column naming patterns
-- Index naming (UK, IDX, FK)
-- Auto-increment column naming
-- Identifier keyword restrictions
-
-#### Schema Rules (25 rules)
-- Required columns and primary keys
-- Column constraints (NOT NULL, DEFAULT, etc.)
-- Data type restrictions and limits
-- Character set and collation requirements
-- Index and foreign key constraints
-
-#### Statement Rules (45 rules)
-- SELECT statement best practices
-- WHERE clause requirements and restrictions
-- JOIN limitations and performance rules
-- DML/DDL operation constraints
-- Transaction and execution limits
-
-#### Engine-Specific Rules (15 rules)
-- MySQL storage engine requirements (InnoDB)
-- Character set and collation allowlists
-- System object creation restrictions
-- Performance and optimization rules
-
-</details>
-
-### PostgreSQL Rules (55 total)
-
-#### Naming Conventions (10 rules)
-- Table naming patterns with regex support
-- Column naming patterns
-- Index naming conventions (PK, UK, FK, IDX)
-- Fully qualified object names
-- DROP TABLE naming patterns
-- Table and column comment requirements
-
-#### Column Rules (10 rules)
-- Required columns enforcement
-- NOT NULL constraints
-- Default value requirements
-- Column type change restrictions
-- Disallowed column types
-- Maximum character length limits
-- Volatile default value restrictions
-- Auto-increment constraints (PostgreSQL SERIAL types)
-- Default values for NOT NULL columns
-
-#### Index Rules (7 rules)
-- No duplicate columns in indexes
-- Index key number limits
-- Primary key type restrictions
-- Total index count limits
-- Concurrent index creation requirements
-- Primary key requirements
-- Foreign key restrictions
-
-#### Statement Rules (18 rules)
-- SELECT * restrictions
-- WHERE clause requirements for SELECT/UPDATE/DELETE
-- Leading wildcard LIKE restrictions
-- INSERT column specification requirements
-- INSERT row count limits
-- ORDER BY RANDOM() restrictions
-- COMMIT statement restrictions
-- LIMIT value constraints
-- Merge ALTER TABLE recommendations
-- ADD COLUMN with DEFAULT restrictions
-- CHECK constraint NOT VALID requirements
-- Foreign key NOT VALID requirements
-- ADD NOT NULL restrictions
-- Schema specification requirements
-- Mixed DDL/DML restrictions
-- Affected row limits
-
-#### Table & System Rules (10 rules)
-- Partitioned table restrictions
-- ON DELETE CASCADE restrictions
-- DROP TABLE CASCADE restrictions
-- Character set allowlists
-- Collation allowlists
-- DML dry-run validation
-- Prior backup checks
-- Non-transactional statement detection
-- SET ROLE variable checks
-- Object ownership validation
-
-### Rule Examples
-
-#### MySQL Examples
-```sql
--- ❌ Fails naming.table rule
-CREATE TABLE UserData (id INT);
-
--- ✅ Passes naming.table rule
-CREATE TABLE user_data (id INT);
-
--- ❌ Fails table.require-pk rule
-CREATE TABLE logs (message TEXT);
-
--- ✅ Passes table.require-pk rule
-CREATE TABLE logs (id INT PRIMARY KEY, message TEXT);
-```
-
-#### PostgreSQL Examples
-```sql
--- ❌ Fails naming.column rule
-CREATE TABLE book (id INT, "creatorId" INT);
-
--- ✅ Passes naming.column rule
-CREATE TABLE book (id INT, creator_id INT);
-
--- ❌ Fails statement.add-fk-not-valid rule
-ALTER TABLE orders ADD CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id);
-
--- ✅ Passes statement.add-fk-not-valid rule
-ALTER TABLE orders ADD CONSTRAINT fk_user FOREIGN KEY (user_id) REFERENCES users(id) NOT VALID;
-
--- ❌ Fails statement.select.no-select-all rule
-SELECT * FROM users WHERE id = 1;
-
--- ✅ Passes statement.select.no-select-all rule
-SELECT id, name, email FROM users WHERE id = 1;
-```
-
-## Architecture
-
-The tool follows a modular, extensible architecture:
-
-```
-sql-reviewer-cli/
-├── cmd/                    # CLI command implementations (Cobra)
-├── pkg/
-│   ├── advisor/           # Core rule engine and registration
-│   ├── config/            # Configuration handling and schema.yaml
-│   ├── rules/
-│   │   ├── mysql/         # MySQL-specific rule implementations (92 rules)
-│   │   └── postgres/      # PostgreSQL-specific rule implementations (55 rules)
-│   ├── catalog/           # Database schema metadata handling
-│   ├── mysqlparser/       # ANTLR-based MySQL SQL parser
-│   ├── pgparser/          # ANTLR-based PostgreSQL SQL parser
-│   ├── types/             # Shared type definitions
-│   └── logger/            # Logging utilities
-├── config/
-│   └── schema.yaml        # Default rule configurations
-├── examples/              # Example configurations and SQL files
-└── docs/                  # Documentation
-```
-
-### Key Components
-
-- **ANTLR Parser**: Robust SQL parsing with detailed AST analysis
-- **Rule Engine**: Generic framework supporting multiple database engines
-- **Configuration System**: Flexible YAML/JSON config with schema integration
-- **Payload Normalization**: Automatic conversion between config formats
-- **Advisor Registration**: Plugin-style rule registration system
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-development-dark.svg">
+  <img src=".github/assets/section-development-light.svg" alt="Development: sql-reviewer / build, test, add a rule" width="100%">
+</picture>
 
 ## Development
 
-See [CLAUDE.md](CLAUDE.md) for comprehensive development guidelines.
-
-### Adding New Rules
-
-For MySQL:
-1. **Create rule implementation** in `pkg/rules/mysql/`
-2. **Add test data** in `pkg/rules/mysql/testdata/`
-3. **Register the rule** in `pkg/rules/mysql/init.go`
-4. **Update config/schema.yaml** with default configuration
-5. **Test thoroughly** with various SQL patterns
-
-For PostgreSQL:
-1. **Create rule implementation** in `pkg/rules/postgres/`
-2. **Add test data** in `pkg/rules/postgres/testdata/`
-3. **Register the rule** in `pkg/rules/postgres/init.go`
-4. **Create test file** in `pkg/rules/postgres/*_test.go`
-5. **Test thoroughly** with various SQL patterns
-
-### Rule Implementation Example
-
-```go
-type TableCommentAdvisor struct {
-    *mysql.BaseAntlrRule
-}
-
-func (r *TableCommentAdvisor) Check(ctx context.Context, statements string, rule *types.SQLReviewRule, checkContext advisor.Context) ([]*types.Advice, error) {
-    res, err := mysql.ParseMySQL(statements)
-    if err != nil {
-        return nil, err
-    }
-
-    checker := &tableCommentChecker{rule: rule}
-    return mysql.NewGenericAntlrChecker(res.Tree, checker).Check()
-}
-```
-
-## Testing
-
-```bash
-# Run all tests
+```sh
+go build -o sql-reviewer .
 go test ./...
-
-# Run MySQL rule tests specifically
-go test ./pkg/rules/mysql/
-
-# Run PostgreSQL rule tests specifically
-go test ./pkg/rules/postgres/
-
-# Test with debug output (MySQL)
-go run main.go check -e mysql examples/test.sql --debug
-
-# Test with debug output (PostgreSQL)
-go run main.go check -e postgres examples/postgres-test.sql --debug
 ```
 
-## Contributing
+| Path | What it has |
+| --- | --- |
+| `cmd/` | The command and its options |
+| `pkg/reviewer/` | The library |
+| `pkg/advisor/` | The rule names, and the registry |
+| `pkg/rules/mysql/`, `pkg/rules/postgres/` | One file for each rule, with test cases in `testdata/` |
 
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/new-rule`)
-3. Implement your changes following the patterns in [CLAUDE.md](CLAUDE.md)
-4. Add comprehensive tests
-5. Update documentation as needed
-6. Submit a pull request
+A new MySQL rule goes in the list of `pkg/rules/mysql/init.go`. A PostgreSQL rule registers itself in its own file. Both need a name in `pkg/advisor/advisor.go`, test cases, and an entry in `config/schema.yaml`, the default set of this repository.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset=".github/assets/section-license-dark.svg">
+  <img src=".github/assets/section-license-light.svg" alt="License: sql-reviewer / no license file" width="100%">
+</picture>
 
 ## License
 
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Roadmap
-
-- [x] **PostgreSQL Engine**: Complete PostgreSQL rule implementation (55 rules)
-- [ ] **Performance Optimization**: Parallel rule execution
-- [ ] **Rule Management**: CLI commands for listing and validating rules
-- [ ] **CI/CD Integration**: GitHub Actions and pipeline examples
-- [ ] **VS Code Extension**: IDE integration for real-time SQL review
-- [ ] **Additional Engines**: Oracle, SQL Server, and Snowflake support
-- [ ] **PostgreSQL Advanced Rules**: Implement remaining 5 database-dependent rules
+This repository has no license file. [`pkg/pgparser`](pkg/pgparser/pgparser.go) wraps the PostgreSQL parser of [Bytebase](https://github.com/bytebase/bytebase).
