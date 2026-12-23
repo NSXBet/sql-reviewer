@@ -2,6 +2,134 @@
 
 SQL Reviewer provides customizable SQL lint rules to check common issues in database change and query process.
 
+## Every rule by engine
+
+MySQL has 89 rules and PostgreSQL has 57. This list has each rule that the code registers. A rule that links to a section has more detail below. The [configuration](configuration.md#payload) has the payload of each rule.
+
+| Mark | Meaning |
+| --- | --- |
+| yes | Reads the SQL text only |
+| manual | Does not check anything: it reports each case and asks you to run `EXPLAIN` or compare the types |
+| schema | Reports nothing without a [schema file](configuration.md#schema-file) |
+| connection | Runs only [from Go, with a database connection](library.md#database-connection) |
+| Go only | Runs only [from Go, with a change type](library.md#options) |
+| no check | You can configure it, and it never reports anything. The code has no check yet |
+
+| Rule | MySQL | PostgreSQL | What it reports |
+| --- | --- | --- | --- |
+| [`column.auto-increment-initial-value`](#column.auto-increment-initial-value) | yes |  | An `AUTO_INCREMENT` start value other than the configured one |
+| [`column.auto-increment-must-integer`](#column.auto-increment-must-integer) | yes | no check | An `AUTO_INCREMENT` column that is not an integer |
+| [`column.auto-increment-must-unsigned`](#column.auto-increment-must-unsigned) | yes | no check | An `AUTO_INCREMENT` column without `UNSIGNED` |
+| [`column.comment`](#column.comment) | yes | yes | A column without a comment, or with a long one |
+| [`column.current-time-count-limit`](#column.current-time-count-limit) | yes |  | More than two columns with the current time as default, or more than one with `ON UPDATE` |
+| [`column.default-disallow-volatile`](#column.default-disallow-volatile) |  | yes | `ADD COLUMN` with a volatile default, such as `clock_timestamp()` |
+| [`column.disallow-change`](#column.disallow-change) | yes |  | `ALTER TABLE ... CHANGE COLUMN` |
+| [`column.disallow-change-type`](#column.disallow-change-type) | schema | yes | A change of the type of a column |
+| [`column.disallow-changing-order`](#column.disallow-changing-order) | yes |  | `FIRST` or `AFTER` in a change of a column |
+| `column.disallow-drop` | yes |  | `DROP COLUMN` |
+| [`column.disallow-drop-in-index`](#column.disallow-drop-in-index) | yes |  | `DROP COLUMN` of a column that is in an index |
+| [`column.disallow-set-charset`](#column.disallow-set-charset) | yes |  | A character set on a column |
+| [`column.maximum-character-length`](#column.maximum-character-length) | yes | yes | A `CHAR` longer than the limit |
+| [`column.maximum-varchar-length`](#column.maximum-varchar-length) | yes |  | A `VARCHAR` longer than the limit |
+| [`column.no-null`](#column.no-null) | yes | yes | A column that accepts `NULL` |
+| `column.require-charset` | yes |  | A text column without a character set |
+| `column.require-collation` | yes |  | A text column without a collation |
+| [`column.require-default`](#column.require-default) | yes | yes | A column without `DEFAULT` |
+| [`column.required`](#column.required) | yes | yes | A table without the required columns |
+| [`column.set-default-for-not-null`](#column.set-default-for-not-null) | yes | no check | A `NOT NULL` column without `DEFAULT` |
+| [`column.type-disallow-list`](#column.type-disallow-list) | yes | yes | A column of a type in the list |
+| [`database.drop-empty-database`](#database.drop-empty-database) | yes |  | `DROP DATABASE` of a database with tables. Without a schema file, every `DROP DATABASE` |
+| [`engine.mysql.use-innodb`](#engine.mysql.use-innodb) | yes |  | A storage engine other than InnoDB |
+| [`index.create-concurrently`](#index.create-concurrently) |  | yes | `CREATE INDEX` or `DROP INDEX` without `CONCURRENTLY` |
+| [`index.key-number-limit`](#index.key-number-limit) | yes | yes | An index with more columns than the limit |
+| [`index.no-duplicate-column`](#index.no-duplicate-column) | yes | yes | The same column twice in an index |
+| [`index.pk-type-limit`](#index.pk-type-limit) | yes |  | A primary key that is not `INT` or `BIGINT` |
+| [`index.primary-key-type-allowlist`](#index.primary-key-type-allowlist) | yes | yes | A primary key of a type outside the list |
+| [`index.total-number-limit`](#index.total-number-limit) | schema | schema | A table with more indexes than the limit |
+| `index.type-allow-list` | yes |  | An index of a type outside the list |
+| [`index.type-no-blob`](#index.type-no-blob) | yes |  | A `BLOB` or `TEXT` column in an index |
+| [`naming.column`](#naming.column) | yes | yes | A column name that does not match the pattern |
+| [`naming.column.auto-increment`](#naming.column.auto-increment) | yes |  | The name of an `AUTO_INCREMENT` column that does not match the pattern |
+| [`naming.fully-qualified`](#naming.fully-qualified) |  | yes | An object name without its schema. In a `SELECT`, only tables that are in the schema file |
+| [`naming.identifier.no-keyword`](#naming.identifier.no-keyword) | yes |  | A name that is a keyword |
+| [`naming.index.fk`](#naming.index.fk) | yes | yes | A foreign key name that does not match the template |
+| [`naming.index.idx`](#naming.index.idx) | yes | yes | An index name that does not match the template |
+| [`naming.index.pk`](#naming.index.pk) |  | yes | A primary key name that does not match the template |
+| [`naming.index.uk`](#naming.index.uk) | yes | yes | A unique key name that does not match the template |
+| [`naming.table`](#naming.table) | yes | yes | A table name that does not match the pattern |
+| [`schema.backward-compatibility`](#schema.backward-compatibility) | yes | yes | A change that can break code that uses the old schema, such as a drop or a rename |
+| [`statement.add-check-not-valid`](#statement.add-check-not-valid) |  | yes | A `CHECK` constraint added without `NOT VALID` |
+| `statement.add-column-without-position` | yes |  | `ADD COLUMN` with `FIRST` or `AFTER` |
+| `statement.add-foreign-key-not-valid` |  | yes | A foreign key added without `NOT VALID` |
+| [`statement.affected-row-limit`](#statement.affected-row-limit) | connection | connection | `UPDATE` or `DELETE` that `EXPLAIN` estimates above the limit |
+| `statement.check-set-role-variable` |  | yes | SQL that does not start with `SET ROLE` |
+| [`statement.create-specify-schema`](#statement.create-specify-schema) |  | yes | `CREATE TABLE` without a schema in the name |
+| [`statement.disallow-add-column-with-default`](#statement.disallow-add-column-with-default) |  | yes | `ADD COLUMN` with a `DEFAULT` |
+| [`statement.disallow-add-not-null`](#statement.disallow-add-not-null) |  | yes | `SET NOT NULL` on an existing column |
+| [`statement.disallow-commit`](#statement.disallow-commit) | yes | yes | `COMMIT` |
+| [`statement.disallow-limit`](#statement.disallow-limit) | yes |  | `LIMIT` in `INSERT`, `UPDATE` or `DELETE` |
+| `statement.disallow-mix-in-ddl` | yes | yes | Data statements beside schema statements |
+| `statement.disallow-mix-in-dml` | Go only | Go only | Schema statements beside data statements. Runs with `WithChangeType(types.PlanCheckRunConfig_DML)` |
+| [`statement.disallow-on-del-cascade`](#statement.disallow-on-del-cascade) |  | yes | `ON DELETE CASCADE` |
+| [`statement.disallow-order-by`](#statement.disallow-order-by) | yes |  | `ORDER BY` in `UPDATE` or `DELETE` |
+| [`statement.disallow-rm-tbl-cascade`](#statement.disallow-rm-tbl-cascade) |  | yes | `CASCADE` in `DROP TABLE` or `TRUNCATE` |
+| `statement.disallow-using-filesort` | manual |  | Every `SELECT`, with a message to look for filesort in `EXPLAIN` |
+| `statement.disallow-using-temporary` | manual |  | Every `SELECT`, with a message to look for temporary tables in `EXPLAIN` |
+| [`statement.dml-dry-run`](#statement.dml-dry-run) | connection | connection | `INSERT`, `UPDATE` or `DELETE` that `EXPLAIN` rejects |
+| [`statement.insert.disallow-order-by-rand`](#statement.insert.disallow-order-by-rand) | yes | yes | `INSERT ... SELECT` with a random order |
+| [`statement.insert.must-specify-column`](#statement.insert.must-specify-column) | yes | yes | `INSERT` without the list of columns |
+| [`statement.insert.row-limit`](#statement.insert.row-limit) | yes | yes | `INSERT` with more rows than the limit. In MySQL with a connection, `INSERT ... SELECT` too |
+| `statement.join-strict-column-attrs` | manual |  | Every join on two columns, with a message to compare their types |
+| `statement.max-execution-time` | yes |  | SQL that does not set `max_execution_time` |
+| `statement.maximum-join-table-count` | yes |  | More joins than the limit |
+| `statement.maximum-limit-value` | yes | yes | `LIMIT` above the maximum |
+| `statement.maximum-statements-in-transaction` | yes |  | More statements in a transaction than the limit |
+| [`statement.merge-alter-table`](#statement.merge-alter-table) | yes | yes | Several `ALTER TABLE` on one table. In PostgreSQL, only on a table created in the same file |
+| `statement.mysql.disallow-implicit-commit-ddl-mix` | yes |  | A statement that commits implicitly, in a file with other statements |
+| `statement.non-transactional` |  | yes | A statement that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY` |
+| `statement.object-owner-check` |  | no check | Nothing yet |
+| `statement.prior-backup-check` |  | no check | Nothing yet |
+| `statement.query.minimum-plan-level` | manual |  | Every `SELECT`, with a message to check the plan level in `EXPLAIN` |
+| `statement.require-algorithm-option` | yes |  | `ALTER TABLE` without `ALGORITHM` |
+| `statement.require-lock-option` | yes |  | `ALTER TABLE` without `LOCK` |
+| `statement.select-full-table-scan` | connection |  | `SELECT` that `EXPLAIN` shows as a full table scan |
+| [`statement.select.no-select-all`](#statement.select.no-select-all) | yes | yes | `SELECT *` |
+| `statement.where.disallow-functions-and-calculations` | yes |  | `SELECT` with a function such as `RAND()` in `WHERE`. It does not see calculations, or functions that are keywords, such as `YEAR()` |
+| `statement.where.maximum-logical-operator-count` | yes |  | More values in `IN`, or more `OR` conditions, than the limit |
+| `statement.where.no-equal-null` | yes |  | `= NULL` in `WHERE` |
+| [`statement.where.no-leading-wildcard-like`](#statement.where.no-leading-wildcard-like) | yes | yes | `LIKE '%...'` |
+| [`statement.where.require.select`](#statement.where.require) | yes | yes | `SELECT` without `WHERE` |
+| [`statement.where.require.update-delete`](#statement.where.require) | yes | yes | `UPDATE` or `DELETE` without `WHERE` |
+| [`system.charset.allowlist`](#system.charset.allowlist) | yes | yes | A character set outside the list |
+| [`system.collation.allowlist`](#system.collation.allowlist) | yes | yes | A collation outside the list |
+| [`system.comment.length`](#system.comment.length) |  | yes | A comment longer than the limit |
+| `system.event.disallow-create` | yes |  | `CREATE EVENT` |
+| `system.function.disallow-create` | yes |  | `CREATE FUNCTION` |
+| `system.function.disallowed-list` | yes |  | A call to a function in the list |
+| `system.procedure.disallow-create` | yes |  | `CREATE PROCEDURE` |
+| `system.view.disallow-create` | yes |  | `CREATE VIEW` |
+| [`table.comment`](#table.comment) | yes | yes | A table without a comment, or with a long one |
+| `table.disallow-ddl` | yes |  | A schema change on a table in the list |
+| `table.disallow-dml` | yes |  | A data change on a table in the list |
+| [`table.disallow-partition`](#table.disallow-partition) | yes | yes | A partitioned table |
+| `table.disallow-set-charset` | yes |  | A character set on a table |
+| `table.disallow-trigger` | yes |  | `CREATE TRIGGER` |
+| [`table.drop-naming-convention`](#table.drop-naming-convention) | yes | yes | `DROP TABLE` of a table whose name does not match the pattern |
+| [`table.limit-size`](#table.limit-size) | schema |  | `ALTER`, `DROP` or `TRUNCATE` of a table with more rows than the limit |
+| `table.no-duplicate-index` | yes |  | Two indexes with the same columns |
+| [`table.no-foreign-key`](#table.no-foreign-key) | yes | yes | A foreign key |
+| `table.require-charset` | yes |  | A table without a character set |
+| `table.require-collation` | yes |  | A table without a collation |
+| [`table.require-pk`](#table.require-pk) | schema | schema | A table without a primary key |
+| `table.text-fields-total-length` | yes |  | Text columns that together are longer than the limit |
+
+To count them again, from the root of the repository:
+
+```sh
+grep -cE '^[[:space:]]registerMySQLRule' pkg/rules/mysql/init.go
+grep -rh --include='*.go' 'advisor.Register(' pkg/rules/postgres | wc -l
+```
+
 ## Supported rules
 
 * Engine
@@ -129,7 +257,7 @@ The unified naming convention is desired by developers. And the same applies to 
 
 #### About convention format
 
-`Table Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) as the format for naming pattern, and also limits the naming max length. The default maximum length is 64 characters. Length limit does not support PostgreSQL.
+`Table Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) as the format for naming pattern, and also limits the naming max length. In MySQL the maximum length is always 64 characters. In PostgreSQL it is the `maxLength` of the payload.
 
 ##### Some typical format
 
@@ -163,7 +291,7 @@ The unified naming convention is desired by developers. And the same applies to 
 
 #### About convention format
 
-`Column Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) format for naming pattern, and also limits the naming max length. The default maximum length is 64 characters. Length limit does not support PostgreSQL.
+`Column Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) format for naming pattern, and also limits the naming max length. In MySQL the maximum length is always 64 characters. In PostgreSQL it is the `maxLength` of the payload.
 
 ##### Some typical format
 
@@ -198,7 +326,7 @@ The unified naming convention is desired by developers. And the same applies to 
 
 #### About convention format
 
-`Auto-increment Column Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) format for naming pattern, and also limits the naming maximum length. The default maximum length is 64 characters.
+`Auto-increment Column Naming Convention` uses [regular expression](https://en.wikipedia.org/wiki/Regular_expression) format for naming pattern, and also limits the naming maximum length, which is always 64 characters.
 
 ##### Some typical format
 
@@ -218,7 +346,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* PostgreSQL
 
 <div id="naming.index.idx" />
 
@@ -232,7 +359,7 @@ The unified naming convention is desired by developers. And the same applies to 
 
 For example, `^idx_{{table}}_{{column_list}}$` is a `template` where `{{table}}` is the table name and `{{column_list}}` is the list of the column name. So for index on `user(id, name)`, the legal name is `idx_user_id_name`.
 
-It also limits the naming max length. The default maximum length is 64 characters. Length limit does not support PostgreSQL.
+It also limits the naming max length. In MySQL the maximum length is always 64 characters. In PostgreSQL it is the `maxLength` of the payload.
 
 #### How the rule works
 
@@ -253,9 +380,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="naming.index.pk" />
 
@@ -301,7 +426,7 @@ The unified naming convention is desired by developers. And the same applies to 
 
 For example, `^uk_{{table}}_{{column_list}}$` is a `template` where `{{table}}` is the table name and `{{column_list}}` is the list of the column name. So for unique key on `user(id, name)`, the legal name is `uk_user_id_name`.
 
-It also limits the naming max length. The default maximum length is 64 characters. Length limit does not support PostgreSQL.
+It also limits the naming max length. In MySQL the maximum length is always 64 characters. In PostgreSQL it is the `maxLength` of the payload.
 
 #### How the rule works
 
@@ -334,9 +459,9 @@ The unified naming convention is desired by developers. And the same applies to 
 
 `Foreign Key Naming Convention` uses `template` format. Specifically, the `template` is an extended [regular expression](https://en.wikipedia.org/wiki/Regular_expression). The rest follows the regular expression rules except the part with curly braces.
 
-For example, `^fk_{{referencing_table}}_{{referencing_column}}_{{referenced_table}}_{{referenced_column}}$` is a `template` where `{{referencing_table}}` is the name of the referencing table, `{{referencing_column}}` is the list of the referencing column name, `{{referenced_table}}` is the name of the referenced table and `{{referenced_column}}` is the list of the referencing column name. So for unique key on `user(id, name)`, the legal name is `uk_user_id_name`.
+For example, `^fk_{{referencing_table}}_{{referencing_column}}_{{referenced_table}}_{{referenced_column}}$` is a `template` where `{{referencing_table}}` is the name of the referencing table, `{{referencing_column}}` is the list of the referencing column name, `{{referenced_table}}` is the name of the referenced table and `{{referenced_column}}` is the list of the referenced column name. So for a foreign key from `orders(user_id)` to `users(id)`, the legal name is `fk_orders_user_id_users_id`.
 
-It also limits the naming max length. The default maximum length is 64 characters. Length limit does not support PostgreSQL.
+It also limits the naming max length. In MySQL the maximum length is always 64 characters. In PostgreSQL it is the `maxLength` of the payload.
 
 #### How the rule works
 
@@ -355,9 +480,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="naming.table.no-keyword" />
 
@@ -375,8 +498,7 @@ Using keywords as table names in Oracle, or any other database management system
 
 #### Support database engine
 
-* MySQL
-* PostgreSQL
+None. There is no `naming.table.no-keyword` rule in the code: use `naming.identifier.no-keyword`.
 
 <div id="naming.identifier.no-keyword" />
 
@@ -387,10 +509,6 @@ The same reason as `Disallow keywords as table names` above.
 #### Support database engine
 
 * MySQL
-* PostgreSQL
-
-<div id="naming.identifier.case" />
-
 
 ## Statement
 
@@ -411,10 +529,7 @@ SQL Reviewer considers this rule to be violated if the SQL has `SELECT *`.
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="statement.where.require" />
 
@@ -446,10 +561,7 @@ SQL Reviewer considers this rule to be violated if the SQL has leading wildcard 
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="statement.disallow-commit" />
 
@@ -464,9 +576,7 @@ SQL Reviewer alerts users if there exists COMMIT statement.
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="statement.disallow-limit" />
 
@@ -485,7 +595,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* PostgreSQL
 
 <div id="statement.disallow-order-by" />
 
@@ -503,9 +612,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* OceanBase
 
 <div id="statement.merge-alter-table" />
 
@@ -523,9 +629,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="statement.insert.must-specify-column" />
 
@@ -542,10 +646,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="statement.insert.disallow-order-by-rand" />
 
@@ -562,9 +663,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="statement.insert.row-limit" />
 
@@ -576,13 +675,12 @@ Alert users if the inserted rows exceed the limit.
 #### How the rule works
 
 * For `INSERT INTO ... VALUES(...)` statements, SQL Reviewer checks the count of value list.
-* For `INSERT INTO ... SELECT ...` statements, SQL Reviewer runs `EXPLAIN` statements for them and check the rows in `EXPLAIN` statement results.
+* For `INSERT INTO ... SELECT ...` statements in MySQL, SQL Reviewer runs `EXPLAIN` statements for them and check the rows in `EXPLAIN` statement results. This needs a [database connection](library.md#database-connection).
 
 #### Support database engine
 
 * MySQL
 * PostgreSQL
-* OceanBase
 
 <div id="statement.affected-row-limit" />
 
@@ -593,13 +691,12 @@ Alert users if the affected rows in `UPDATE` or `DELETE` exceed the limit.
 
 #### How the rule works
 
-For `UPDATE` and `DELETE` statements, SQL Reviewer runs `EXPLAIN` statements for them and check the rows in `EXPLAIN` statement results.
+For `UPDATE` and `DELETE` statements, SQL Reviewer runs `EXPLAIN` statements for them and check the rows in `EXPLAIN` statement results. This needs a [database connection](library.md#database-connection): the command does not run this rule.
 
 #### Support database engine
 
 * MySQL
 * PostgreSQL
-* OceanBase
 
 <div id="statement.dml-dry-run" />
 
@@ -610,7 +707,7 @@ Dry run DML statements for validation.
 
 #### How the rule works
 
-Dry run DML statements by `EXPLAIN` statements. Specifically, SQL Reviewer checks:
+Dry run DML statements by `EXPLAIN` statements. This needs a [database connection](library.md#database-connection): the command does not run this rule. Specifically, SQL Reviewer checks:
 
 * `INSERT` statements
 * `UPDATE` statements
@@ -619,16 +716,13 @@ Dry run DML statements by `EXPLAIN` statements. Specifically, SQL Reviewer check
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="statement.disallow-add-column-with-default" />
 
 ### Disallow add column with default
 
 The PostgreSQL will lock the table and rewrite the whole table when you adding column with default value. You can separate the adding column, setting default value and backfilling all existing rows.
-sql-review-statement-disallow-add-column-with-default.webp)
 
 #### How the rule works
 
@@ -662,7 +756,7 @@ It can cause downtime because it blocks reads and writes. You can add CHECK(colu
 
 #### How the rule works
 
-SQL Reviewer checks all `ALTER TABLE ADD CONSTRAINT` statements.
+SQL Reviewer checks all `ALTER TABLE ... ALTER COLUMN ... SET NOT NULL` statements.
 
 #### Support database engine
 
@@ -801,9 +895,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="table.disallow-partition" />
 
@@ -822,15 +914,13 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="table.comment" />
 
 ### Table comment convention
 
-Configure whether the table requires comments and the maximum comment length.
+Configure whether the table requires comments and the maximum comment length. In MySQL both are fixed: the comment is required, with up to 10 characters.
 
 
 #### How the rule works
@@ -854,7 +944,6 @@ Specifically, SQL Reviewer checks:
 ### Backward incompatible schema change
 
 Introducing backward incompatible schema changes is one of the most common mistakes made by developers. And enforcing backward compatible schema change is the standard practice adopted by many engineering organizations. SQL Reviewer provides the built-in backward compatible check to catch all common incompatible schema change [scenarios](https://www.bytebase.com/docs/reference/error-code/advisor/#compatibility).
-webp)
 
 #### How the rule works
 
@@ -876,9 +965,7 @@ If the following situation occurs, SQL Reviewer considers this rule to be violat
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 ## Column
 
@@ -888,7 +975,7 @@ If the following situation occurs, SQL Reviewer considers this rule to be violat
 
 For most projects, you may want to enforce some columns for every table. For example, need `id` as identification and the primary key for each table or need `created_ts` and `updated_ts` to record creation and modification times.
 
-You can customize which columns are required.
+In PostgreSQL you can customize which columns are required. In MySQL the list is fixed: `id`, `created_ts`, `updated_ts`, `creator_id` and `updater_id`.
 
 
 #### How the rule works
@@ -898,11 +985,7 @@ SQL Reviewer defaults all tables to meet the requirements. If the SQL tries to d
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
-* Snowflake
 
 <div id="column.type-disallow-list" />
 
@@ -939,11 +1022,7 @@ SQL Reviewer considers this rule to be violated if the SQL defines a column allo
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
-* Snowflake
 
 <div id="column.disallow-change-type" />
 
@@ -984,10 +1063,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* Oracle
-* OceanBase
+* PostgreSQL: accepted, but the code has no check yet
 
 <div id="column.disallow-change" />
 
@@ -1004,8 +1080,6 @@ SQL Reviewer checks if using `ALTER TABLE CHANGE COLUMN` statements.
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.disallow-changing-order" />
 
@@ -1025,15 +1099,12 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.auto-increment-must-integer" />
 
 ### Use integer for auto-increment columns
 
 The auto-increment column must be integer.
-sql-review-column-auto-increment-must-integer.webp)
 
 #### How the rule works
 
@@ -1047,9 +1118,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* OceanBase
+* PostgreSQL: accepted, but the code has no check yet
 
 <div id="column.disallow-set-charset" />
 
@@ -1070,15 +1139,12 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.auto-increment-must-unsigned" />
 
 ### Set unsigned attribute on auto-increment columns
 
 Setting unsigned attribute on auto-increment columns to avoid negative numbers.
-sql-review-column-auto-increment-must-unsigned.webp)
 
 #### How the rule works
 
@@ -1092,14 +1158,13 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
+* PostgreSQL: accepted, but the code has no check yet
 
 <div id="column.comment" />
 
 ### Column comment convention
 
-Configure whether the column requires comments and the maximum comment length.
+Configure whether the column requires comments and the maximum comment length. In MySQL both are fixed: the comment is required, with up to 10 characters.
 
 
 #### How the rule works
@@ -1114,8 +1179,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
+* PostgreSQL
 
 <div id="column.maximum-character-length" />
 
@@ -1136,10 +1200,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="column.maximum-varchar-length" />
 
@@ -1157,15 +1218,13 @@ Specifically, SQL Reviewer checks:
 
 #### Support database engine
 
-* Oracle
-* Snowflake
+* MySQL
 
 <div id="column.auto-increment-initial-value" />
 
 ### Auto-increment initial value
 
 Set initial value for auto-increment columns.
-sql-review-column-auto-increment-initial-value.webp)
 
 #### How the rule works
 
@@ -1178,8 +1237,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.current-time-count-limit" />
 
@@ -1210,8 +1267,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.require-default" />
 
@@ -1232,10 +1287,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="column.disallow-drop-in-index" />
 
@@ -1255,15 +1307,12 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* OceanBase
 
 <div id="column.default-disallow-volatile" />
 
 ### Disallow setting volatile default value on columns
 
 Volatile functions, such as `clock_timestamp()`, update each row with the value at the time of `ALTER TABLE ADD COLUMN` execution. This can lead to lengthy updates and potential performance issues.
-webp)
 
 #### How the rule works
 
@@ -1293,15 +1342,13 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="index.key-number-limit" />
 
 ### Limit the count of index keys
 
-Limit the count of index keys in one index.
+Limit the count of index keys in one index. In MySQL the limit is always 5.
 
 
 #### How the rule works
@@ -1317,10 +1364,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* Oracle
-* OceanBase
 
 <div id="index.pk-type-limit" />
 
@@ -1341,9 +1385,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* OceanBase
 
 <div id="index.type-no-blob" />
 
@@ -1365,9 +1406,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* OceanBase
 
 <div id="index.total-number-limit" />
 
@@ -1389,16 +1427,13 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="index.primary-key-type-allowlist" />
 
 ### Primary key type allowlist
 
 Limit the data type for primary key.
-webp)
 
 #### How the rule works
 
@@ -1411,10 +1446,8 @@ Specifically, SQL Reviewer checks:
 
 #### Support database engine
 
-* PostgreSQL
 * MySQL
-* TiDB
-* OceanBase
+* PostgreSQL
 
 <div id="index.create-concurrently" />
 
@@ -1439,7 +1472,7 @@ Specifically, SQL Reviewer checks:
 
 ### Drop database restriction
 
-Can only drop the database if there's no table in it.
+Can only drop the database if there's no table in it. Without a [schema file](configuration.md#schema-file), the rule reports every `DROP DATABASE`.
 It requires users to drop all containing tables first before dropping the database.
 
 
@@ -1454,9 +1487,6 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
-* PostgreSQL
-* OceanBase
 
 ## System
 
@@ -1477,9 +1507,7 @@ Specifically, SQL Reviewer checks:
 #### Support database engine
 
 * MySQL
-* TiDB
 * PostgreSQL
-* OceanBase
 
 <div id="system.collation.allowlist" />
 
